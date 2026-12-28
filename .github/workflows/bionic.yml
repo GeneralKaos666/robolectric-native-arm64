@@ -17,7 +17,7 @@ concurrency:
 
 env:
   PACKAGES: >-
-    clang lld cmake ninja-build python3 patch libc++-21-dev libc++abi-21-dev flex bison
+    clang lld cmake ninja-build python3 patch libc++-21-dev libc++abi-21-dev rustc cargo flex bison
     git curl xz-utils ca-certificates gnupg gpgv debian-archive-keyring unzip zstd pkg-config
     llvm binutils yasm file
   NDK_VERSION: 30.0.16248370
