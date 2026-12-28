@@ -61,30 +61,37 @@ jobs:
       - name: Fetch AOSP sources
         run: python3 -I tools/fetch.py
 
+      - name: Cache built host tools
+        id: host-tools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/host-tools
+          key: host-tools-x86_64-${{ hashFiles('config/**', 'overrides/**', 'tools/**', 'cmake/**', 'CMakeLists.txt', 'toolchain/**') }}
+
       - name: Build x86_64 glibc sysroot and static C++ runtime for host tools
+        if: steps.host-tools-cache.outputs.cache-hit != 'true'
         run: |
           python3 -I toolchain/make-sysroot.py --arch amd64
           toolchain/build-runtimes.sh --arch x86_64 -j"$(nproc)"
 
       - name: Configure glibc x86_64 host build
+        if: steps.host-tools-cache.outputs.cache-hit != 'true'
         run: |
           cmake -S . -B build/host -G Ninja \
             -DRA64_USE_SYSROOT=ON -DRA64_ARCH=x86_64 -DRA64_TARGET=sdk36 \
             -DRA64_RUSTLIBS_ARCHIVE=/dev/null -DRA64_NOTICE=OFF
 
       - name: Build host tools (aidl, aidl-cpp, sysprop_cpp, aprotoc)
-        run: ninja -C build/host -j"$(nproc)" m_aidl m_aidl-cpp m_sysprop_cpp m_aprotoc
+        if: steps.host-tools-cache.outputs.cache-hit != 'true'
+        run: |
+          ninja -C build/host -j"$(nproc)" m_aidl m_aidl-cpp m_sysprop_cpp m_aprotoc
+          mkdir -p out/host-tools
+          cp build/host/bin/aidl build/host/bin/aidl-cpp build/host/bin/sysprop_cpp build/host/bin/aprotoc out/host-tools/
 
       - name: Check host tools
         run: |
-          ls -l build/host/bin
-          file build/host/bin/*
-          for t in aidl aidl-cpp sysprop_cpp aprotoc; do build/host/bin/$t --help >/dev/null 2>&1 || true; done
-
-      - name: Collect host tools
-        run: |
-          mkdir -p out/host-tools
-          cp build/host/bin/aidl build/host/bin/aidl-cpp build/host/bin/sysprop_cpp build/host/bin/aprotoc out/host-tools/
+          ls -l out/host-tools
+          file out/host-tools/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -188,6 +195,7 @@ jobs:
           name: bionic-libandroid_runtime-sdk36
           path: |
             build/bionic/lib/libandroid_runtime.so
+            build/bionic/rustlibs/librustlibs.a
             build/bionic/cmake-gen/closure.json
           if-no-files-found: error
           retention-days: 14

@@ -42,6 +42,9 @@ function(ra64_apply_shared_link_policy target)
       -fuse-ld=lld
       -nostdlib++
       -Wl,--icf=safe -Wl,--no-demangle
+      # Bind internal calls (including the weak __system_property_* stubs)
+      # to this library's definitions; libc already exports the real ones.
+      -Wl,-Bsymbolic-functions
       -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now
       -Wl,--no-undefined -Wl,--undefined-version
       -Wl,--build-id=sha1
