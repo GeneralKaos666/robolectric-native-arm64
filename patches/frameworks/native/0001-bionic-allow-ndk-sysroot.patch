@@ -1,0 +1,19 @@
+Allow libbinder_ndk to build against the Android NDK sysroot.
+
+The host runtime normally builds with glibc headers, so the NDK guard in
+stability.cpp never fires. This fork compiles the same host sources with
+NDK clang and bionic headers; that guard exists to stop NDK clients from
+building libbinder_ndk itself, not host runtime builds.
+
+diff --git a/libs/binder/ndk/stability.cpp b/libs/binder/ndk/stability.cpp
+--- a/libs/binder/ndk/stability.cpp
++++ b/libs/binder/ndk/stability.cpp
+@@ -31,7 +31,7 @@ using ::android::internal::Stability;
+ #error libbinder_ndk should only be built in a system context
+ #endif
+ 
+-#ifdef __ANDROID_NDK__
++#if defined(__ANDROID_NDK__) && !defined(__BIONIC_HOST_BUILD__)
+ #error libbinder_ndk should only be built in a system context
+ #endif
+ 

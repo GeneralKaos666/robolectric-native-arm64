@@ -68,7 +68,9 @@ DEFAULT_EDITION = "2021"         # rust/config/global.go DefaultEdition
 STALE_PKG_VERSION = set()
 # Soong's linux_glibc x86_64 triple is x86_64-unknown-linux-gnu.
 RUST_TRIPLES = {"arm64": "aarch64-unknown-linux-gnu", "x86_64": "x86_64-unknown-linux-gnu"}
-HOST_TRIPLE = {"aarch64": RUST_TRIPLES["arm64"], "x86_64": RUST_TRIPLES["x86_64"]}.get(platform.machine())
+# Proc macros always run on the build machine (glibc host), never on the target.
+HOST_TRIPLE = {"aarch64": "aarch64-unknown-linux-gnu",
+               "x86_64": "x86_64-unknown-linux-gnu"}.get(platform.machine())
 
 # rust/config/global.go GlobalRustFlags. The toolchain adds nothing for
 # linux_glibc (LinuxRustFlags is empty).
@@ -224,7 +226,7 @@ class Closure:
     def __init__(self, conf, arch=None, gen_args=None):
         self.conf = conf
         self.cfg = bp2cmake.Config(arch)
-        self.target_triple = RUST_TRIPLES[self.cfg.arch]
+        self.target_triple = os.environ.get("RA64_RUST_TARGET") or RUST_TRIPLES[self.cfg.arch]
         self.rust_gen = None
         self.crate_class = Crate
         self.rust_version = RUST_DEFAULT_VERSION

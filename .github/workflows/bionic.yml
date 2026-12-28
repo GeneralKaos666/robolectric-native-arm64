@@ -1,0 +1,193 @@
+# Experimental: build libandroid_runtime.so (SDK 36) against Android bionic
+# (NDK sysroot) and upload it for testing on a real Android aarch64 device.
+# The target is aarch64-linux-android36; the runner is x86_64 Linux.
+name: build-bionic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [bionic-spike]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-bionic-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGES: >-
+    clang lld cmake ninja-build python3 patch libc++-21-dev libc++abi-21-dev flex bison
+    git curl xz-utils ca-certificates gnupg gpgv debian-archive-keyring unzip zstd pkg-config
+    llvm binutils yasm file
+  NDK_VERSION: 30.0.16248370
+  NDK_ZIP: android-ndk-r30-linux.zip
+  RA64_ANDROID_NDK: /opt/android-ndk
+  RA64_TARGET: sdk36
+
+jobs:
+  host-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: ubuntu:26.04@sha256:c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944
+    steps:
+      - name: Install build packages
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends $PACKAGES
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mark the workspace as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache AOSP sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src
+          key: aosp-src-bionic-${{ hashFiles('config/sources.lock.json', 'config/projects.toml', 'patches/**/*.patch') }}
+          restore-keys: aosp-src-bionic-
+
+      - name: Cache toolchain downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/dl
+          key: toolchain-dl-x86_64-${{ hashFiles('toolchain/*.lock.json', 'toolchain/build-runtimes.sh') }}
+
+      - name: Fetch AOSP sources
+        run: python3 -I tools/fetch.py
+
+      - name: Build x86_64 glibc sysroot and static C++ runtime for host tools
+        run: |
+          python3 -I toolchain/make-sysroot.py --arch amd64
+          toolchain/build-runtimes.sh --arch x86_64 -j"$(nproc)"
+
+      - name: Configure glibc x86_64 host build
+        run: |
+          cmake -S . -B build/host -G Ninja \
+            -DRA64_USE_SYSROOT=ON -DRA64_ARCH=x86_64 -DRA64_TARGET=sdk36 \
+            -DRA64_RUSTLIBS_ARCHIVE=/dev/null -DRA64_NOTICE=OFF
+
+      - name: Build host tools (aidl, aidl-cpp, sysprop_cpp, aprotoc)
+        run: ninja -C build/host -j"$(nproc)" m_aidl m_aidl-cpp m_sysprop_cpp m_aprotoc
+
+      - name: Check host tools
+        run: |
+          ls -l build/host/bin
+          file build/host/bin/*
+          for t in aidl aidl-cpp sysprop_cpp aprotoc; do build/host/bin/$t --help >/dev/null 2>&1 || true; done
+
+      - name: Collect host tools
+        run: |
+          mkdir -p out/host-tools
+          cp build/host/bin/aidl build/host/bin/aidl-cpp build/host/bin/sysprop_cpp build/host/bin/aprotoc out/host-tools/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bionic-host-tools-bin
+          path: out/host-tools
+          if-no-files-found: error
+          retention-days: 7
+
+  bionic:
+    needs: host-tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container:
+      image: ubuntu:26.04@sha256:c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944
+    steps:
+      - name: Install build packages
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends $PACKAGES
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mark the workspace as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache AOSP sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src
+          key: aosp-src-bionic-${{ hashFiles('config/sources.lock.json', 'config/projects.toml', 'patches/**/*.patch') }}
+          restore-keys: aosp-src-bionic-
+
+      - name: Cache Rust downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/toolchain/dl
+          key: rust-dl-x86_64-1.83.0-android-${{ hashFiles('rust/install-toolchain.sh') }}
+
+      - name: Fetch AOSP sources
+        run: python3 -I tools/fetch.py
+
+      - name: Download NDK r30 LLVM toolchain
+        run: |
+          curl -fsSL --retry 3 -o /tmp/$NDK_ZIP "https://dl.google.com/android/repository/$NDK_ZIP"
+          mkdir -p /tmp/ndk-extract
+          unzip -q /tmp/$NDK_ZIP -d /tmp/ndk-extract \
+            'android-ndk-r30/source.properties' \
+            'android-ndk-r30/toolchains/llvm/prebuilt/linux-x86_64/*'
+          rm -f /tmp/$NDK_ZIP
+          src=$(dirname "$(find /tmp/ndk-extract -name source.properties | head -1)")
+          mv "$src" "$RA64_ANDROID_NDK"
+          rm -rf /tmp/ndk-extract
+          "$RA64_ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+          cat "$RA64_ANDROID_NDK/source.properties"
+
+      - name: Install Rust 1.83.0 for host and aarch64-linux-android
+        run: |
+          rust/install-toolchain.sh --version 1.83.0 --target aarch64-linux-android
+          rust/toolchain/bin/rustc -vV
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bionic-host-tools-bin
+          path: host-tools-bin
+
+      - name: Prepare host tools
+        run: |
+          chmod +x host-tools-bin/*
+          ls -l host-tools-bin
+          file host-tools-bin/*
+
+      - name: Configure bionic build
+        run: |
+          cmake -S . -B build/bionic -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchain-android-bionic.cmake" \
+            -DRA64_ANDROID_NDK="$RA64_ANDROID_NDK" \
+            -DRA64_HOST_TOOLS_DIR="$PWD/host-tools-bin" \
+            -DRA64_TARGET=sdk36 -DRA64_NOTICE=OFF
+
+      - name: Build libandroid_runtime.so for bionic
+        run: |
+          ninja -C build/bionic -j"$(nproc)"
+          df -h /
+
+      - name: Inspect result
+        run: |
+          lib=build/bionic/lib/libandroid_runtime.so
+          ls -lh "$lib"
+          file "$lib"
+          readelf -h "$lib" | grep -E 'Class|Machine'
+          readelf -d "$lib" | grep -E 'NEEDED|SONAME'
+          readelf -l "$lib" | grep -E 'GNU_STACK|GNU_RELRO' || true
+          readelf -sW --dyn-syms "$lib" | grep -E 'JNI_OnLoad|__system_property' | head -20 || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bionic-libandroid_runtime-sdk36
+          path: |
+            build/bionic/lib/libandroid_runtime.so
+            build/bionic/cmake-gen/closure.json
+          if-no-files-found: error
+          retention-days: 14

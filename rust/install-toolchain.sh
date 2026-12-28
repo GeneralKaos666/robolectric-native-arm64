@@ -31,7 +31,12 @@ for a in "$@"; do
     esac
     prev=$a
 done
-TRIPLE=aarch64-unknown-linux-gnu
+# The host toolchain is the build machine's architecture (the project was
+# originally arm64-only).
+case "$(uname -m)" in
+    x86_64|amd64) TRIPLE=x86_64-unknown-linux-gnu ;;
+    *) TRIPLE=aarch64-unknown-linux-gnu ;;
+esac
 # rust-1.83.0-aarch64-unknown-linux-gnu.tar.xz, as published in
 # https://static.rust-lang.org/dist/rust-1.83.0-aarch64-unknown-linux-gnu.tar.xz.sha256
 SHA256=5f02e00bca65f6eebafe2ac6b1bbdecb5f160f260a9c2231a51ed8d382f0ada0
@@ -46,6 +51,7 @@ std_sha256() {
     case $VERSION:$1 in
         1.78.0:x86_64-unknown-linux-gnu) echo 95aece42a336f237c5bac5c5d9aca051b7f0bd3e6a64fb3c5828e6d0d3af2e8c ;;
         1.83.0:x86_64-unknown-linux-gnu) echo c88fe6cb22f9d2721f26430b6bdd291e562da759e8629e2b4c7eb2c7cad705f2 ;;
+        1.83.0:aarch64-linux-android) echo 72182a360616aaae6d07ceca961d1c987bbfd24849fefc188d71c5d30c990de5 ;;
         1.93.1:x86_64-unknown-linux-gnu) echo 82c4e41268f1741e4eb68796aeb6ca5042406ae858dd56144155c4ef8d87d8b6 ;;
         *) echo "no pinned rust-std hash for $VERSION $1" >&2; exit 1 ;;
     esac
@@ -61,6 +67,10 @@ case $VERSION in
         COMMIT=01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf ;;
     *) echo "no pinned rustc $VERSION" >&2; exit 1 ;;
 esac
+if [ "$VERSION" = 1.83.0 ] && [ "$TRIPLE" = x86_64-unknown-linux-gnu ]; then
+    # rust-1.83.0-x86_64-unknown-linux-gnu.tar.xz
+    SHA256=b6467a0e8a6c5dca35269785c994e4d80d89754d6c600162cc9146f90c87ee08
+fi
 
 TARGETS=
 while [ $# -gt 0 ]; do

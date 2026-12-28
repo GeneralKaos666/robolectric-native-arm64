@@ -34,6 +34,36 @@ function(ra64_apply_shared_link_policy target)
     message(FATAL_ERROR "ra64_apply_shared_link_policy needs -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-sysroot.cmake")
   endif()
   set(_rt "${RA64_RUNTIMES}/lib")
+  if(RA64_BIONIC)
+    # Android bionic link: static libc++/libc++abi from the NDK, -lm/-ldl from
+    # the bionic linker stubs. No glibc symbol versions, no ld-linux NEEDED.
+    set(_bionic_libdir "${RA64_SYSROOT}/usr/lib/aarch64-linux-android")
+    target_link_options(${target} PRIVATE
+      -fuse-ld=lld
+      -nostdlib++
+      -Wl,--icf=safe -Wl,--no-demangle
+      -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now
+      -Wl,--no-undefined -Wl,--undefined-version
+      -Wl,--build-id=sha1
+      -Wl,--compress-debug-sections=zstd
+      -Wl,--exclude-libs,libc++_static.a -Wl,--exclude-libs,libc++abi.a
+      -Wl,--exclude-libs,libclang_rt.ubsan_minimal-aarch64-android.a)
+    if(P_VERSION_SCRIPT)
+      get_filename_component(_vs "${P_VERSION_SCRIPT}" ABSOLUTE)
+      target_link_options(${target} PRIVATE "-Wl,--version-script,${_vs}")
+      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${_vs}")
+    endif()
+    target_link_libraries(${target} PRIVATE
+      "${_bionic_libdir}/libc++_static.a"
+      "${_bionic_libdir}/libc++abi.a"
+      -lm -ldl)
+    set_target_properties(${target} PROPERTIES
+      LINKER_LANGUAGE CXX
+      SKIP_BUILD_RPATH TRUE
+      INSTALL_RPATH ""
+      BUILD_WITH_INSTALL_RPATH FALSE)
+    return()
+  endif()
   if(RA64_CXX_RUNTIME STREQUAL "closure")
     # The C++ library is a module of the AOSP tree, linked as part of the
     # static closure (compat target: Android 12 external/libcxx with

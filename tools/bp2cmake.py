@@ -1149,6 +1149,10 @@ def emit(gen, order, out_dir):
     for key, flags in (("c", compat.get("cflags", []) + compat.get("conlyflags", [])),
                        ("cxx", compat.get("cflags", []) + compat.get("cppflags", [])),
                        ("asm", [])):
+        if os.environ.get("RA64_BIONIC") and key in ("c", "cxx"):
+            # AOSP headers mark API 37 functions; we target API 36.
+            flags = flags + ["-Wno-unguarded-availability",
+                             "-Wno-implicit-int-conversion-on-negation"]
         rp = os.path.join(rsp_dir, f"compat.{key}.rsp")
         write_if_changed(rp, "\n".join(rsp_quote(a) for a in flags) + "\n")
         compat_rsp[key] = rp
@@ -1221,11 +1225,20 @@ def emit(gen, order, out_dir):
             if any(soong_flags.sanitizers(gen.cc[d])[0] and soong_flags.sanitizers(gen.cc[d])[1]
                    for kind, d in libs if kind == "cc"):
                 items.append("${RA64_UBSAN_MINIMAL_RUNTIME}")
-            ldlibs = [x for x in c.host_ldlibs] + ["-ldl", "-lpthread", "-lm", "-lrt"]
+            if os.environ.get("RA64_BIONIC"):
+                ldlibs = [x for x in c.host_ldlibs if x not in ("-lpthread", "-lrt")] + ["-ldl", "-lm"]
+            else:
+                ldlibs = [x for x in c.host_ldlibs] + ["-ldl", "-lpthread", "-lm", "-lrt"]
             lines.append(f"target_link_libraries({t} PRIVATE -Wl,--start-group {' '.join(items)} "
                          f"-Wl,--end-group {' '.join(ldlibs)})")
-            lines.append(f"target_link_options({t} PRIVATE -fuse-ld=lld -stdlib=libc++ "
-                         f"-static-libstdc++ -lc++abi)")
+            if os.environ.get("RA64_BIONIC"):
+                lines.append(f"target_link_libraries({t} PRIVATE "
+                             f"\"${{RA64_SYSROOT}}/usr/lib/aarch64-linux-android/libc++_static.a\" "
+                             f"\"${{RA64_SYSROOT}}/usr/lib/aarch64-linux-android/libc++abi.a\")")
+                lines.append(f"target_link_options({t} PRIVATE -fuse-ld=lld -nostdlib++)")
+            else:
+                lines.append(f"target_link_options({t} PRIVATE -fuse-ld=lld -stdlib=libc++ "
+                             f"-static-libstdc++ -lc++abi)")
         if shared:
             lines += emit_shared_link(gen, c, t, manifest)
         lines.append("")
@@ -1275,6 +1288,12 @@ def emit_shared_link(gen, c, t, manifest):
             if san and m:
                 minimal.append(d)
     lflags = soong_flags.shared_link_flags(gen, c)
+    if os.environ.get("RA64_BIONIC"):
+        # bionic has no separate libpthread/librt and NDK clang does not
+        # accept -static-libgcc.
+        lflags = [f for f in lflags
+                  if f not in ("-static-libgcc", "-lpthread", "-lrt",
+                               "-Wl,--no-undefined-version")]
     manifest[c.name]["link"] = {"static_libs": [d for k, d in libs if k == "cc"], "rust": rust,
                                 "ubsan_minimal_from": minimal, "ldflags": lflags}
     out = [f"# Link of {c.name}: static closure in Soong's dependency order (lld"

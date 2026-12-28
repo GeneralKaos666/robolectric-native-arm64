@@ -158,7 +158,7 @@ LINUX_CFLAGS = [
 #   triple            tc.ClangTriple().
 ARCH_TOOLCHAINS = {
     "arm64": {"cflags": [], "toolchain_cflags": ["-march=armv8-a"], "ldflags": [],
-              "yasm": [], "triple": "aarch64-linux-gnu"},
+              "yasm": [], "triple": os.environ.get("RA64_TRIPLE", "aarch64-linux-gnu")},
     "x86_64": {"cflags": ["-m64"], "toolchain_cflags": [], "ldflags": ["-m64"],
                "yasm": ["-f", "elf64", "-m", "amd64"], "triple": "x86_64-linux-gnu"},
 }
@@ -520,7 +520,10 @@ def shared_link_flags(gen, c):
     f = list(HOST_GLOBAL_LLDFLAGS)
     f.append("-Wl,--no-undefined")
     f += LINUX_LLDFLAGS + toolchain(gen.cfg.arch)["ldflags"]
-    f += ["-ldl", "-lpthread", "-lm", "-lrt"]
+    if os.environ.get("RA64_BIONIC"):
+        f += ["-ldl", "-lm"]
+    else:
+        f += ["-ldl", "-lpthread", "-lm", "-lrt"]
     # RpathFlags() ($ORIGIN/, lib64, ../lib64, ../../lib64, ../../../lib64)
     # are set as the target's BUILD_RPATH, so CMake escapes $ORIGIN.
     if c.stl in ("libc++", "libc++_static", None):
