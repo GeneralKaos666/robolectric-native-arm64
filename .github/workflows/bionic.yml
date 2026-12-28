@@ -66,7 +66,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/host-tools
-          key: host-tools-x86_64-${{ hashFiles('config/**', 'overrides/**', 'tools/**', 'cmake/**', 'CMakeLists.txt', 'toolchain/**') }}
+          key: >-
+            host-tools-x86_64-${{ hashFiles(
+              'CMakeLists.txt', 'config/aosp.toml', 'config/projects.toml', 'config/sources.lock.json',
+              'overrides/overrides.toml', 'cmake/toolchain-sysroot.cmake', 'cmake/link_runtime.cmake',
+              'cmake/notices.cmake', 'cmake/host_tools.cmake', 'tools/bp2cmake.py', 'tools/generators.py',
+              'tools/blueprint.py', 'tools/soong_flags.py', 'tools/aidl_interface.py', 'tools/target.py'
+            ) }}
 
       - name: Build x86_64 glibc sysroot and static C++ runtime for host tools
         if: steps.host-tools-cache.outputs.cache-hit != 'true'
