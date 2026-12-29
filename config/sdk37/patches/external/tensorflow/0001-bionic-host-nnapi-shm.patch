@@ -1,0 +1,40 @@
+Bionic host: NNAPI shared memory without POSIX shm
+
+Android bionic does not implement shm_open or shm_unlink. The bionic host
+build compiles the non-Android paths (-U__ANDROID__) against bionic, so take
+the Android branch in NNMemory and create its mapping with memfd_create.
+--- a/tensorflow/lite/delegates/nnapi/nnapi_delegate.cc
++++ b/tensorflow/lite/delegates/nnapi/nnapi_delegate.cc
+@@ -777,7 +777,7 @@
+   if (name && size > 0) {
+     nnapi_ = nnapi;
+     byte_size_ = size;
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__BIONIC_HOST_BUILD__)
+     fd_ = nnapi_->ASharedMemory_create(name, size);
+ #else
+     // For non-Android platforms ASharedMemory_create needs unique name to
+@@ -813,7 +813,7 @@
+   if (nn_memory_handle_) {
+     nnapi_->ANeuralNetworksMemory_free(nn_memory_handle_);
+   }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__BIONIC_HOST_BUILD__)
+   if (fd_ >= 0) close(fd_);
+ #else
+   if (!shm_region_name_.empty()) shm_unlink(shm_region_name_.c_str());
+--- a/tensorflow/lite/nnapi/nnapi_implementation.cc
++++ b/tensorflow/lite/nnapi/nnapi_implementation.cc
+@@ -75,7 +75,12 @@
+ 
+   // Make sure new shared memory region is created: shm_open return an error if
+   // shm object with given name already exists (O_CREAT | O_EXCL)
++#ifdef __BIONIC_HOST_BUILD__
++  // bionic has no POSIX shm_open: an anonymous memfd gives the same shared mapping.
++  int fd = memfd_create("tflite_nnapi", 0);
++#else
+   int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0644);
++#endif
+   if (fd < 0) {
+     return fd;
+   }
