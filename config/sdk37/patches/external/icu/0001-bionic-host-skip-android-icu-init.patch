@@ -1,0 +1,31 @@
+Bionic host: skip Android APEX ICU registration
+
+The bionic host runtime is Robolectric's host runtime built with bionic
+headers, not an ART host on the device. On Termux the inherited ANDROID_DATA /
+ANDROID_TZDATA_ROOT / ANDROID_I18N_ROOT variables otherwise make
+android_icu_init() map the device's i18n APEX, which has a different SDK's
+icudt file (or none for SDK 37) and aborts. HostRuntime already maps
+Robolectric's icu.data.path, as on glibc hosts, so leave Android APEX
+registration off for this build.
+--- a/libandroidicuinit/android_icu_init.cpp
++++ b/libandroidicuinit/android_icu_init.cpp
+@@ -32,9 +32,16 @@
+         runAndroidInit = true;
+       #endif
+     #else // ART host testing environment has these env variables set.
+-    runAndroidInit = getenv("ANDROID_DATA") != NULL &&
+-                     getenv("ANDROID_TZDATA_ROOT") != NULL &&
+-                     getenv("ANDROID_I18N_ROOT") != NULL;
++    #if defined(__BIONIC_HOST_BUILD__)
++      // The bionic host runtime is Robolectric's host runtime, not an ART host on the device:
++      // HostRuntime maps Robolectric's icu.data.path itself, and the device's i18n APEX has the
++      // device's SDK ICU data, not this runtime's.
++      runAndroidInit = false;
++    #else
++      runAndroidInit = getenv("ANDROID_DATA") != NULL &&
++                       getenv("ANDROID_TZDATA_ROOT") != NULL &&
++                       getenv("ANDROID_I18N_ROOT") != NULL;
++    #endif
+     #endif
+ 
+     if (runAndroidInit) {
