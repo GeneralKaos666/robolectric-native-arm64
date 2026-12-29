@@ -342,7 +342,9 @@ class Closure:
                     h = copy.copy(c)
                     h.triple = HOST_TRIPLE
                     h.host_variant = True
-                    h.out = f"$odir/crates/host-{c.module}.{'so' if c.proc_macro else 'rlib'}"
+                    # A rustc --extern file must be named lib*.rlib or lib*.so: a subdirectory
+                    # rather than a filename prefix keeps both copies of a shared crate valid.
+                    h.out = f"$odir/crates/host/{c.module}.{'so' if c.proc_macro else 'rlib'}"
                     h.rustlibs = []
                     h.proc_macros = []
                 else:
