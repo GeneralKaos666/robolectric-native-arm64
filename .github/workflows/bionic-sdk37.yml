@@ -181,6 +181,15 @@ jobs:
             -DRA64_HOST_TOOLS_DIR="$PWD/host-tools-bin" \
             -DRA64_TARGET=sdk37 -DRA64_API=37 -DRA64_NOTICE=OFF
 
+      - name: Upload generated Rust build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bionic-sdk37-rust-build
+          path: |
+            build/bionic/rustlibs/build.ninja
+            build/bionic/rustlibs/rustlibs-vars.cmake
+          retention-days: 1
+
       - name: Build libandroid_runtime.so for bionic
         run: |
           ninja -C build/bionic -j"$(nproc)"
