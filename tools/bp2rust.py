@@ -99,9 +99,11 @@ if RUST_DEFAULT_VERSION == "1.78.0":
     GLOBAL_RUST_FLAGS.remove("-Z unstable-options")
 if SOONG_PROFILE == "android17":
     # -C relocation-model=pic moved to LinuxHostGlobalRustFlags, after the
-    # global flags; -Z force-unstable-if-unmarked is new.
+    # global flags. Android 17's Soong also passes -Z force-unstable-if-unmarked,
+    # but with the official Rust 1.93.1 toolchain a crate built with it is marked
+    # rustc_private and cannot be loaded by an --extern consumer (even one with
+    # the same flag), so cross-build crates are built as ordinary rlibs instead.
     GLOBAL_RUST_FLAGS = [f for f in GLOBAL_RUST_FLAGS if f != "-C relocation-model=pic"]
-    GLOBAL_RUST_FLAGS.insert(GLOBAL_RUST_FLAGS.index("--cfg soong"), "-Z force-unstable-if-unmarked")
     GLOBAL_RUST_FLAGS.append("-C relocation-model=pic")
 
 # rust/config/lints.go
