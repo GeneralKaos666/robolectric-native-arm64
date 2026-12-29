@@ -44,6 +44,7 @@ both are the same triple.
 """
 
 import argparse
+import copy
 import json
 import os
 import platform
@@ -174,6 +175,7 @@ class Crate:
         self.proc_macros = []
         self.cc_deps = []
         self.triple = None  # set by Closure.build()
+        self.host_variant = False  # set by Closure.build() for a host copy
         ext = "so" if self.proc_macro else "rlib"
         self.out = f"$odir/crates/{name}.{ext}"
 
@@ -294,11 +296,80 @@ class Closure:
     def build(self):
         for r in self.conf["staticlib"]["roots"]:
             self.visit(r)
-        # Rlibs in the staticlib (Soong: RustRlibDeps of the cc module, i.e.
-        # every rlib reached through rlibs, not through proc macros).
+
+        # What the target code needs: the staticlib roots and everything they
+        # reach through rustlibs. A crate only reached through a proc macro is
+        # host-only; a crate reached both ways is built twice, once for the
+        # build machine's proc macros and once for the target.
+        target_modules = set()
+        def walk_target(c):
+            if c.module in target_modules or c.proc_macro:
+                return
+            target_modules.add(c.module)
+            for d in c.rustlibs:
+                walk_target(d)
+        for r in self.conf["staticlib"]["roots"]:
+            walk_target(self.crates[r])
+
+        host_modules = set()
+        def walk_host(c):
+            if c.module in host_modules:
+                return
+            host_modules.add(c.module)
+            for d in c.rustlibs + c.proc_macros:
+                walk_host(d)
+        for c in self.order:
+            if c.proc_macro:
+                walk_host(c)
+        host_modules -= {m for m in host_modules
+                         if m in target_modules and self.crates[m].proc_macro}
+
+        target_instances = {}
+        host_instances = {}
+        instances = []
+        for c in self.order:
+            in_target = c.module in target_modules and not c.proc_macro
+            in_host = c.module in host_modules or c.proc_macro
+            if in_target:
+                c.triple = self.target_triple
+                c.host_variant = False
+                target_instances[c.module] = c
+                instances.append(c)
+            if in_host:
+                if in_target:
+                    if not HOST_TRIPLE:
+                        raise Error(f"no Rust triple for build machine {platform.machine()}")
+                    h = copy.copy(c)
+                    h.triple = HOST_TRIPLE
+                    h.host_variant = True
+                    h.out = f"$odir/crates/host-{c.module}.{'so' if c.proc_macro else 'rlib'}"
+                    h.rustlibs = []
+                    h.proc_macros = []
+                else:
+                    if c.module not in host_modules:
+                        continue
+                    if not HOST_TRIPLE:
+                        raise Error(f"no Rust triple for build machine {platform.machine()}")
+                    c.triple = HOST_TRIPLE
+                    c.host_variant = True
+                    h = c
+                host_instances[c.module] = h
+                instances.append(h)
+
+        # Point each copy at the matching copies of its dependencies.
+        for c in instances:
+            orig = self.crates[c.module]
+            if c.host_variant:
+                c.rustlibs = [host_instances[d.module] for d in orig.rustlibs]
+                c.proc_macros = [host_instances[d.module] for d in orig.proc_macros]
+            else:
+                c.rustlibs = [target_instances[d.module] for d in orig.rustlibs
+                              if d.module in target_instances]
+                c.proc_macros = [host_instances[d.module] for d in orig.proc_macros]
+
+        self.build_instances = instances
         self.staticlib_crates = []
         seen = set()
-
         def walk(c):
             if c.module in seen or c.proc_macro:
                 return
@@ -306,37 +377,9 @@ class Closure:
             self.staticlib_crates.append(c)
             for d in c.rustlibs:
                 walk(d)
-
         for r in self.conf["staticlib"]["roots"]:
-            walk(self.crates[r])
-
-        # Proc macros and everything they use run inside rustc on the build
-        # machine; the rest is target code.
-        host = set()
-
-        def walk_host(c):
-            if c.module in host:
-                return
-            host.add(c.module)
-            for d in c.rustlibs + c.proc_macros:
-                walk_host(d)
-
-        for c in self.order:
-            if c.proc_macro:
-                walk_host(c)
-        target = {c.module for c in self.order if c.module not in host}
-        for c in self.order:
-            if c.module in host:
-                if not HOST_TRIPLE:
-                    raise Error(f"no Rust triple for build machine {platform.machine()}")
-                c.triple = HOST_TRIPLE
-            else:
-                c.triple = self.target_triple
-        both = {c.module for c in self.order if c.module in host and any(
-            c in t.rustlibs for t in self.order if t.module in target)}
-        if both and HOST_TRIPLE != self.target_triple:
-            raise Error(f"crates needed both by proc macros and by target code: {sorted(both)} "
-                        "(a cross build would have to compile them twice)")
+            if r in target_instances:
+                walk(target_instances[r])
 
     def cxxbridge_genrules(self):
         """Genrules running cxxbridge that the C++ halves of the live crates
@@ -526,9 +569,9 @@ def main():
 
     if cl.rust_gen:
         lines += cl.rust_gen.ninja_steps()
-    for c in cl.order:
+    for c in cl.build_instances:
         lines += crate_build(c)
-        if c.module in args.explain:
+        if c.module in args.explain and not c.host_variant:
             print(json.dumps({"module": c.module, "bp": c.bp, "type": c.type, "root": c.root,
                               "env": c.env(), "flags": c.rustc_flags(),
                               "rustlibs": [d.module for d in c.rustlibs],
