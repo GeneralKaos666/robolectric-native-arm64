@@ -192,10 +192,21 @@ jobs:
 
       - name: Smoke-test Rust host crate graph
         run: |
+          out="$PWD/build/bionic/rustlibs/crates"
           if ! ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
-              "$PWD/build/bionic/rustlibs/crates/libindexmap.rlib" -j2; then
-            ls -l build/bionic/rustlibs/crates build/bionic/rustlibs/crates/host || true
-            file build/bionic/rustlibs/crates/*.rlib | head -30 || true
+              "$out/libhashbrown.rlib" "$out/libequivalent.rlib" \
+              "$out/host/libserde_core.rlib" -j2; then
+            exit 1
+          fi
+          printf 'pub use hashbrown::HashTable;\n' > /tmp/probe.rs
+          rust/toolchain-1.93.1/bin/rustc --crate-type=rlib --edition=2021 \
+            --target=x86_64-unknown-linux-gnu \
+            --extern hashbrown="$out/libhashbrown.rlib" \
+            -L dependency="$out" -v /tmp/probe.rs -o /tmp/probe.rlib
+          if ! ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
+              "$out/libindexmap.rlib" -j2; then
+            ls -l "$out" "$out/host" || true
+            rust/toolchain-1.93.1/bin/rustc --version --verbose
             exit 1
           fi
 
