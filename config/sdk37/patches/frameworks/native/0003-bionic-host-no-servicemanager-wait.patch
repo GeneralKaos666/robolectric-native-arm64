@@ -1,0 +1,27 @@
+Bionic host: treat binder like the non-bionic host runtime
+
+BackendUnifiedServiceManager waits for and talks to an out-of-process
+servicemanager when compiled for Bionic. The bionic host runtime has no such
+service (it runs with the host's binder stand-ins, as the glibc host runtime
+does), so use the non-Bionic host path. This also avoids the Bionic-only
+libbase WaitForProperty, which the host libbase leaves out like on glibc.
+--- a/libs/binder/BackendUnifiedServiceManager.cpp
++++ b/libs/binder/BackendUnifiedServiceManager.cpp
+@@ -486,7 +486,7 @@
+ // service management on host or when libbinder is compiled without any
+ // kernel binder suport. Please use setDefaultServiceManager for host
+ // processes that want to use service manager APIs.
+-#if !defined(BINDER_WITH_KERNEL_IPC) || !defined(__BIONIC__)
++#if !defined(BINDER_WITH_KERNEL_IPC) || !defined(__BIONIC__) || defined(__BIONIC_HOST_BUILD__)
+     return false;
+ #else
+ #ifdef __ANDROID_VNDK__
+@@ -509,7 +509,7 @@
+ 
+ sp<BackendUnifiedServiceManager> getBackendUnifiedServiceManager() {
+     std::call_once(gUSmOnce, []() {
+-#if defined(__BIONIC__) && !defined(__ANDROID_VNDK__)
++#if defined(__BIONIC__) && !defined(__BIONIC_HOST_BUILD__) && !defined(__ANDROID_VNDK__)
+         /* wait for service manager */
+         if (hasOutOfProcessServiceManager()) {
+             using std::literals::chrono_literals::operator""s;
