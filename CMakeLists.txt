@@ -128,9 +128,14 @@ elseif(NOT RA64_TARGET STREQUAL "compat" AND EXISTS "${CMAKE_SOURCE_DIR}/rust/ru
     # generated crates (rust_bindgen, rust_aconfig_library, AIDL Rust).
     set(RUSTLIBS_VERSION 1.93.1)
     set(RUSTLIBS_RUSTC "${CMAKE_SOURCE_DIR}/rust/toolchain-1.93.1/bin/rustc")
+    if(RA64_HOST_TOOLS_DIR)
+      set(RUSTLIBS_AIDL "${RA64_HOST_TOOLS_DIR}/aidl")
+    else()
+      set(RUSTLIBS_AIDL "${CMAKE_BINARY_DIR}/bin/aidl")
+    endif()
     set(RUSTLIBS_GEN_ARGS --binary-dir "${CMAKE_BINARY_DIR}"
         --bindgen "${AOSP_RUST_BINDGEN}" --aconfig "${AOSP_RUST_TARGET}/release/aconfig"
-        --aidl "${CMAKE_BINARY_DIR}/bin/aidl" "--bindgen-cflags=${RA64_CXX_FLAGS}")
+        --aidl "${RUSTLIBS_AIDL}" "--bindgen-cflags=${RA64_CXX_FLAGS}")
   endif()
   include(rust/rustlibs.cmake)
 endif()

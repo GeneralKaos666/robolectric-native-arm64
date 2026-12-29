@@ -244,6 +244,8 @@ class RustGen:
 
     def cmake_deps(self):
         """CMake targets the Rust Ninja file needs first."""
-        deps = ["bindgen_tool", "aconfig_tool", "m_aidl"]
+        deps = ["bindgen_tool", "aconfig_tool"]
+        if not self.gen.cfg.host_tools_dir:
+            deps.append("m_aidl")
         deps += [bp2cmake.gtid(g) for g in bp2cmake._uniq(self.cc_gen_deps)]
         return deps
