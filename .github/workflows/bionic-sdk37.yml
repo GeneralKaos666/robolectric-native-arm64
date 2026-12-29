@@ -190,6 +190,15 @@ jobs:
             build/bionic/rustlibs/rustlibs-vars.cmake
           retention-days: 1
 
+      - name: Smoke-test Rust host crate graph
+        run: |
+          if ! ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
+              "$PWD/build/bionic/rustlibs/crates/libindexmap.rlib" -j2; then
+            ls -l build/bionic/rustlibs/crates build/bionic/rustlibs/crates/host || true
+            file build/bionic/rustlibs/crates/*.rlib | head -30 || true
+            exit 1
+          fi
+
       - name: Build libandroid_runtime.so for bionic
         run: |
           ninja -C build/bionic -j"$(nproc)"
