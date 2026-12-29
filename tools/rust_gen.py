@@ -51,6 +51,11 @@ class RustGen:
         self.args = args
         self.cfg = closure.cfg
         bdir = os.path.abspath(args.binary_dir)
+        if args.aidl:
+            aidl_bin = os.path.dirname(os.path.abspath(args.aidl))
+            if aidl_bin != os.path.join(bdir, "bin"):
+                # Cross build: generated crates take the native build's host tools.
+                self.cfg.host_tools_dir = aidl_bin
         self.cfg.vars = {"binary_dir": bdir, "cmake": "cmake", "protoc": "protoc", "bison": "bison",
                          "flex": "flex", "yasm": "yasm"}
         self.gen = bp2cmake.Generator(self.cfg, os.path.join(bdir, "rustlibs"))
