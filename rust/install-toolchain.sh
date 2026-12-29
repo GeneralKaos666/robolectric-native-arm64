@@ -53,6 +53,7 @@ std_sha256() {
         1.83.0:x86_64-unknown-linux-gnu) echo c88fe6cb22f9d2721f26430b6bdd291e562da759e8629e2b4c7eb2c7cad705f2 ;;
         1.83.0:aarch64-linux-android) echo 72182a360616aaae6d07ceca961d1c987bbfd24849fefc188d71c5d30c990de5 ;;
         1.93.1:x86_64-unknown-linux-gnu) echo 82c4e41268f1741e4eb68796aeb6ca5042406ae858dd56144155c4ef8d87d8b6 ;;
+        1.93.1:aarch64-linux-android) echo 4a501a39c7ad6c9258428756ebf177d289b2908e8231b0d82f00749c0a336b77 ;;
         *) echo "no pinned rust-std hash for $VERSION $1" >&2; exit 1 ;;
     esac
 }
@@ -70,6 +71,10 @@ esac
 if [ "$VERSION" = 1.83.0 ] && [ "$TRIPLE" = x86_64-unknown-linux-gnu ]; then
     # rust-1.83.0-x86_64-unknown-linux-gnu.tar.xz
     SHA256=b6467a0e8a6c5dca35269785c994e4d80d89754d6c600162cc9146f90c87ee08
+fi
+if [ "$VERSION" = 1.93.1 ] && [ "$TRIPLE" = x86_64-unknown-linux-gnu ]; then
+    # rust-1.93.1-x86_64-unknown-linux-gnu.tar.xz
+    SHA256=518872275a3648f735471d7add854d39171c5a6b17f423c4d7f931f52120c2af
 fi
 
 TARGETS=

@@ -1,0 +1,25 @@
+Use the host logger implementation when compiling the runtime for bionic.
+
+The Rust target is aarch64-linux-android so the staticlib matches bionic
+ABI, but this is still the host runtime: there is no android_logger or
+env_filter crate in the host closure. Keep the env_logger path.
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -81,7 +81,7 @@
+ 
+ /// Initializes logging on host. Returns false if logging is already initialized.
+ /// Config values take precedence over environment variables for host logging.
+-#[cfg(not(target_os = "android"))]
++#[cfg(all())]
+ pub fn init(config: Config) -> bool {
+     // Return immediately if the logger is already initialized.
+     if LOGGER_INITIALIZED.fetch_or(true, Ordering::SeqCst) {
+@@ -109,7 +109,7 @@
+ }
+ 
+ /// Initializes logging on device. Returns false if logging is already initialized.
+-#[cfg(target_os = "android")]
++#[cfg(any())]
+ pub fn init(config: Config) -> bool {
+     // Return immediately if the logger is already initialized.
+     if LOGGER_INITIALIZED.fetch_or(true, Ordering::SeqCst) {

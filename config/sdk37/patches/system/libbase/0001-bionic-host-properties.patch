@@ -1,0 +1,29 @@
+Use libbase's in-process property map when building the host runtime against bionic.
+
+Robolectric's host runtime owns system properties in a process-local map and
+sets read-only "ro.*" properties (e.g. ro.hyphen.data.dir) at setup. On a real
+Android device those setters go to bionic libc's property service, which
+refuses ro.* writes from an app. This fork keeps the host behavior: the fake
+implementation is compiled in and used for every internal call (the link is
+-Bsymbolic-functions), and the bionic-only wait/cache implementation is left
+out as it is on glibc hosts.
+--- a/properties.cpp
++++ b/properties.cpp
+@@ -31,7 +31,7 @@
+ #include <android-base/strings.h>
+ #include <android-base/thread_annotations.h>
+ 
+-#if !defined(__BIONIC__)
++#if !defined(__BIONIC__) || defined(__BIONIC_HOST_BUILD__)
+ 
+ // Here lies a rudimentary implementation of system properties for non-Bionic
+ // platforms. We are using weak symbols here because we want to allow
+@@ -204,7 +204,7 @@
+   return (__system_property_set(key.c_str(), value.c_str()) == 0);
+ }
+ 
+-#if defined(__BIONIC__)
++#if defined(__BIONIC__) && !defined(__BIONIC_HOST_BUILD__)
+ 
+ struct WaitForPropertyData {
+   bool done;
