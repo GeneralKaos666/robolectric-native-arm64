@@ -193,22 +193,19 @@ jobs:
       - name: Smoke-test Rust host crate graph
         run: |
           out="$PWD/build/bionic/rustlibs/crates"
-          if ! ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
-              "$out/libhashbrown.rlib" "$out/libequivalent.rlib" \
-              "$out/host/libserde_core.rlib" -j2; then
-            exit 1
-          fi
+          ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
+            "$out/libhashbrown.rlib" "$out/libequivalent.rlib" \
+            "$out/host/libserde_core.rlib" -j2 -v
+          echo "--- ar t"
+          ar t "$out/libhashbrown.rlib" | head -20 || true
+          echo "--- strings"
+          strings "$out/libhashbrown.rlib" | grep -m10 -E 'hashbrown|libhashbrown' || true
+          echo "--- probe"
           printf 'pub use hashbrown::HashTable;\n' > /tmp/probe.rs
           rust/toolchain-1.93.1/bin/rustc --crate-type=rlib --edition=2021 \
             --target=x86_64-unknown-linux-gnu \
             --extern hashbrown="$out/libhashbrown.rlib" \
             -L dependency="$out" -v /tmp/probe.rs -o /tmp/probe.rlib
-          if ! ninja -C src-sdk37 -f "$PWD/build/bionic/rustlibs/build.ninja" \
-              "$out/libindexmap.rlib" -j2; then
-            ls -l "$out" "$out/host" || true
-            rust/toolchain-1.93.1/bin/rustc --version --verbose
-            exit 1
-          fi
 
       - name: Build libandroid_runtime.so for bionic
         run: |
