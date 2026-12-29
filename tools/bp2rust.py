@@ -560,6 +560,9 @@ def main():
             libflags.append(f"--extern {d.crate_name}={d.out}")
             implicit.append(d.out)
         libflags.append("-L dependency=$odir/crates")
+        # Host copies of crates reached by both proc macros and target code live in a
+        # subdirectory, so rustc needs it on the search path to load their metadata.
+        libflags.append("-L dependency=$odir/crates/host")
         flags = c.rustc_flags() + (proc_link if c.proc_macro else [])
         o = c.out
         root = c.root if c.gen else ninja_escape(c.root)
